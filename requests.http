@@ -1,0 +1,29 @@
+### Register
+POST http://localhost:4000/api/auth/register
+Content-Type: application/json
+
+{ "name": "Micheal", "email": "micheal@example.com", "password": "password123" }
+
+### Login (copy the token into the variable below)
+POST http://localhost:4000/api/auth/login
+Content-Type: application/json
+
+{ "email": "micheal@example.com", "password": "password123" }
+
+### Create task
+POST http://localhost:4000/api/tasks
+Authorization: Bearer YOUR_TOKEN
+Content-Type: application/json
+
+{ "title": "Finish report", "priority": 1, "due_date": "2026-12-01" }
+
+### List tasks (filter + paginate)
+GET http://localhost:4000/api/tasks?status=todo&page=1&limit=10
+Authorization: Bearer YOUR_TOKEN
+
+### Update task
+PATCH http://localhost:4000/api/tasks/1
+Authorization: Bearer YOUR_TOKEN
+Content-Type: application/json
+
+{ "status": "done" }
