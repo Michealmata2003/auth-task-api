@@ -5,32 +5,40 @@ import { signToken, requireAuth } from '../auth.js';
 
 const router = Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const isStr = (v) => typeof v === 'string';
+// Compared against when the email is unknown, so login timing doesn't reveal registered emails
+const DUMMY_HASH = bcrypt.hashSync('dummy-password', 10);
 
 router.post('/register', (req, res) => {
   const { name, email, password } = req.body || {};
-  if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
-  if (!EMAIL_RE.test(email || '')) return res.status(400).json({ error: 'Valid email is required' });
-  if (!password || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  const cleanName = isStr(name) ? name.trim() : '';
+  const cleanEmail = isStr(email) ? email.trim().toLowerCase() : '';
+
+  if (!cleanName || cleanName.length > 100) return res.status(400).json({ error: 'Name is required (max 100 characters)' });
+  if (!EMAIL_RE.test(cleanEmail) || cleanEmail.length > 254) return res.status(400).json({ error: 'Valid email is required' });
+  // bcrypt only uses the first 72 bytes, so cap the length instead of silently truncating
+  if (!isStr(password) || password.length < 8 || Buffer.byteLength(password) > 72)
+    return res.status(400).json({ error: 'Password must be 8 to 72 characters' });
 
   try {
     const hash = bcrypt.hashSync(password, 10);
     const info = db
       .prepare('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)')
-      .run(name.trim(), email.toLowerCase(), hash);
-    const user = { id: info.lastInsertRowid, name: name.trim(), email: email.toLowerCase() };
+      .run(cleanName, cleanEmail, hash);
+    const user = { id: info.lastInsertRowid, name: cleanName, email: cleanEmail };
     res.status(201).json({ token: signToken(user), user });
   } catch (err) {
-    if (String(err.code).startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({ error: 'Email already registered' });
+    if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') return res.status(409).json({ error: 'Email already registered' });
     throw err;
   }
 });
 
 router.post('/login', (req, res) => {
   const { email, password } = req.body || {};
-  const row = db.prepare('SELECT * FROM users WHERE email = ?').get((email || '').toLowerCase());
-  if (!row || !bcrypt.compareSync(password || '', row.password_hash)) {
-    return res.status(401).json({ error: 'Invalid email or password' });
-  }
+  const cleanEmail = isStr(email) ? email.trim().toLowerCase() : '';
+  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(cleanEmail);
+  const ok = bcrypt.compareSync(isStr(password) ? password : '', row ? row.password_hash : DUMMY_HASH);
+  if (!row || !ok) return res.status(401).json({ error: 'Invalid email or password' });
   const user = { id: row.id, name: row.name, email: row.email };
   res.json({ token: signToken(user), user });
 });
